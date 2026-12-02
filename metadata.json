@@ -1,0 +1,10 @@
+{
+  "name": "SafeRoute 3D",
+  "description": "Ultra-luxury AI-powered personal safety, 3D threat intelligence, and live emergency navigation platform.",
+  "requestFramePermissions": [
+    "geolocation",
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
