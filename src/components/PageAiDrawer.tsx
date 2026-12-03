@@ -48,13 +48,13 @@ const PAGE_AI_META: Record<
     context: 'page-4-checkin',
     roleName: 'Check-In Buddy',
     subtitle: 'Auto-drafts reassuring family check-in messages',
-    quickPrompt: 'Write a short reassuring Urdu & English check-in message for my family.',
+    quickPrompt: 'Write a short reassuring safety check-in message for my family.',
   },
   5: {
     context: 'page-5-fakecall',
     roleName: 'Escape Script Writer',
     subtitle: 'Creates natural fake-call excuses in your language',
-    quickPrompt: 'Write a realistic urgent family phone-call excuse in Roman Urdu.',
+    quickPrompt: 'Write a realistic urgent family phone-call excuse.',
   },
   6: {
     context: 'page-6-directory',
@@ -306,8 +306,8 @@ export const PageAiDrawer: React.FC = () => {
             <div className="luxury-glass-gold rounded-2xl p-4">
               <p className="text-sm font-medium text-[#D4AF37]">{meta.roleName}</p>
               <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                Type in Urdu, Roman Urdu, English, Hindi, or Arabic—or tap Mic to speak and hear
-                answers aloud. You can also take a photo of any street, signboard, or medicine.
+                Type or speak in any language—or tap the microphone to speak and hear answers
+                aloud. You can also take a photo of any street, signboard, or medicine.
               </p>
               <button
                 type="button"
@@ -345,7 +345,7 @@ export const PageAiDrawer: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/40 px-2.5 py-1 text-[11px] font-medium text-[#00F5D4] hover:bg-black/60"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Dobara Photo Lo
+                      Retake Photo
                     </button>
                   </div>
                 )}
@@ -398,7 +398,7 @@ export const PageAiDrawer: React.FC = () => {
                   onClick={() => cameraInputRef.current?.click()}
                   className="text-[11px] text-[#00F5D4] hover:underline"
                 >
-                  Dobara Photo Lo
+                  Retake Photo
                 </button>
               </div>
             </div>
@@ -439,7 +439,7 @@ export const PageAiDrawer: React.FC = () => {
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-3 py-2 text-xs font-medium text-[#00F5D4] transition hover:bg-[#00F5D4]/20 whitespace-nowrap"
             >
               <Camera className="h-3.5 w-3.5" />
-              Camera Kholo
+              Open Camera
             </button>
             <button
               type="button"
@@ -447,7 +447,7 @@ export const PageAiDrawer: React.FC = () => {
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#D4AF37] transition hover:bg-[#D4AF37]/20 whitespace-nowrap"
             >
               <ImagePlus className="h-3.5 w-3.5" />
-              Photo Bhejo
+              Upload Photo
             </button>
             <select
               value={voiceLang}
@@ -486,7 +486,9 @@ export const PageAiDrawer: React.FC = () => {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder={isListeningVoice ? 'Listening...' : 'Type in Urdu, Roman Urdu, English...'}
+              placeholder={
+                isListeningVoice ? 'Listening...' : 'Ask a safety question or speak in any language...'
+              }
               className="h-10 flex-1 rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
             />
 

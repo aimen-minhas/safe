@@ -1,13 +1,31 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { HomeGeoFence, SOSEvent, TrustedContact } from '../types/safety';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+export function normalizeSupabaseUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withScheme);
+    return parsed.origin;
+  } catch {
+    return trimmed
+      .replace(/\/+(rest|functions|auth|storage)\/v\d+\/?.*$/i, '')
+      .replace(/\/+$/, '');
+  }
+}
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+export const cleanSupabaseUrl = normalizeSupabaseUrl(
+  import.meta.env.VITE_SUPABASE_URL as string | undefined
+);
+export const supabaseAnonKey = (
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || ''
+).trim();
+
+export const isSupabaseConfigured = Boolean(cleanSupabaseUrl && supabaseAnonKey);
 
 export const supabase: SupabaseClient | null =
-  supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
+  cleanSupabaseUrl && supabaseAnonKey ? createClient(cleanSupabaseUrl, supabaseAnonKey) : null;
 
 export interface SyncBackupPayload {
   deviceId: string;

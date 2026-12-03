@@ -1,8 +1,5 @@
 // Supabase Edge Function: supabase/functions/gemini-chat/index.ts
-// Deploy with: supabase functions deploy gemini-chat
-// Set secret: supabase secrets set GEMINI_API_KEY=your_key
-
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
+// Deploy with: supabase functions deploy gemini-chat --no-verify-jwt
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -62,37 +59,83 @@ function buildSystemInstruction(pageContext: string, hasImage: boolean): string 
   return base.join("\n\n");
 }
 
+function extractGoogleError(rawBody: string, status: number, model: string): string {
+  try {
+    const parsed = JSON.parse(rawBody);
+    const msg = parsed?.error?.message;
+    const errStatus = parsed?.error?.status;
+    if (msg) {
+      return `[${model} HTTP ${status}${errStatus ? ` ${errStatus}` : ""}] ${msg}`;
+    }
+  } catch {
+    // Non-JSON error body
+  }
+  return `[${model} HTTP ${status}] ${rawBody || "Unknown Google API error"}`;
+}
+
 async function callGeminiModel(
   model: string,
   apiKey: string,
   body: Record<string, unknown>
 ): Promise<{ ok: boolean; status: number; reply?: string; error?: string }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey.trim()
+  )}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 
+  const rawText = await res.text();
   if (!res.ok) {
-    const errText = await res.text();
-    return { ok: false, status: res.status, error: errText };
+    return {
+      ok: false,
+      status: res.status,
+      error: extractGoogleError(rawText, res.status, model),
+    };
   }
 
-  const data = await res.json();
+  let data: {
+    candidates?: Array<{
+      finishReason?: string;
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+    promptFeedback?: { blockReason?: string };
+    error?: { message?: string };
+  };
+
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      error: `[${model}] Invalid JSON returned by Google API: ${rawText.slice(0, 300)}`,
+    };
+  }
+
+  if (data?.error?.message) {
+    return { ok: false, status: 502, error: `[${model}] ${data.error.message}` };
+  }
+
   const reply = data?.candidates?.[0]?.content?.parts
-    ?.map((p: { text?: string }) => p.text || "")
+    ?.map((p) => p.text || "")
     .join("")
     .trim();
 
   if (!reply) {
-    return { ok: false, status: 502, error: "Empty response from Gemini model" };
+    const reason =
+      data?.promptFeedback?.blockReason ||
+      data?.candidates?.[0]?.finishReason ||
+      "Empty response from Gemini model";
+    return { ok: false, status: 502, error: `[${model}] ${reason}` };
   }
 
   return { ok: true, status: 200, reply };
 }
 
-serve(async (req: Request) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -106,9 +149,11 @@ serve(async (req: Request) => {
 
   try {
     const apiKey = Deno.env.get("GEMINI_API_KEY");
-    if (!apiKey) {
+    if (!apiKey || !apiKey.trim()) {
       return new Response(
-        JSON.stringify({ error: "GEMINI_API_KEY is not configured in Supabase Edge Function secrets." }),
+        JSON.stringify({
+          error: "GEMINI_API_KEY is missing or empty in Supabase Edge Function secrets.",
+        }),
         {
           status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -131,7 +176,7 @@ serve(async (req: Request) => {
     }
 
     const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = history
-      .filter((m) => m && m.text)
+      .filter((m) => m && typeof m.text === "string" && m.text.trim())
       .slice(-12)
       .map((m) => ({
         role: m.role === "model" ? "model" : "user",
@@ -165,25 +210,39 @@ serve(async (req: Request) => {
         parts: [{ text: buildSystemInstruction(pageContext, Boolean(imageBase64)) }],
       },
       contents,
-      generationConfig: {
-        temperature: 0.5,
-        maxOutputTokens: 1024,
-      },
     };
 
-    // Primary model: gemini-2.5-flash-lite
-    let result = await callGeminiModel("gemini-2.5-flash-lite", apiKey, requestBody);
-    let modelUsed = "gemini-2.5-flash-lite";
+    const modelsToTry = [
+      "gemini-3.5-flash-lite",
+      "gemini-4-hydrogen",
+      "gemini-3.1-flash-lite",
+    ];
 
-    // Automatic fallback: gemini-2.5-flash
-    if (!result.ok) {
-      result = await callGeminiModel("gemini-2.5-flash", apiKey, requestBody);
-      modelUsed = "gemini-2.5-flash";
+    let result: { ok: boolean; status: number; reply?: string; error?: string } = {
+      ok: false,
+      status: 502,
+      error: "No Gemini model attempted.",
+    };
+    let modelUsed = modelsToTry[0];
+    const errors: string[] = [];
+
+    for (const model of modelsToTry) {
+      result = await callGeminiModel(model, apiKey, requestBody);
+      if (result.ok) {
+        modelUsed = model;
+        break;
+      }
+      if (result.error) {
+        errors.push(result.error);
+      }
     }
 
     if (!result.ok) {
       return new Response(
-        JSON.stringify({ error: result.error || "Failed to generate safety response." }),
+        JSON.stringify({
+          error: errors.join(" | ") || "Gemini API call failed.",
+          status: result.status,
+        }),
         {
           status: result.status || 502,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -203,7 +262,9 @@ serve(async (req: Request) => {
     );
   } catch (err) {
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : "Unexpected server error" }),
+      JSON.stringify({
+        error: err instanceof Error ? err.message : "Unexpected Edge Function error",
+      }),
       {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

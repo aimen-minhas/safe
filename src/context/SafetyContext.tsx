@@ -35,8 +35,8 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULT_CONTACTS: TrustedContact[] = [
-  { id: 'c1', name: 'Ammi (Home)', phone: '+923001234567', relation: 'Mother' },
-  { id: 'c2', name: 'Bhai (Emergency)', phone: '+923217654321', relation: 'Brother' },
+  { id: 'c1', name: 'Mom (Home)', phone: '+923001234567', relation: 'Mother' },
+  { id: 'c2', name: 'Brother (Emergency)', phone: '+923217654321', relation: 'Brother' },
 ];
 
 function safeLoad<T>(key: string, fallback: T): T {
@@ -553,7 +553,7 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const triggerLowBatteryAlert = useCallback(
     (isTest = false) => {
       const mapsUrl = buildMapsUrl(activeCoords.lat, activeCoords.lng);
-      const message = `Mera phone band hone wala hai (<10% battery), meri last location ye hai: ${mapsUrl}`;
+      const message = `My phone battery is critically low (<10%) and may shut down soon. Here is my last known location: ${mapsUrl}`;
       appendSosEvent(
         'Low Battery Auto-Alert (<10%)',
         isTest ? 'Simulated <10% battery test' : `Real battery at ${batteryLevel ?? 10}%`

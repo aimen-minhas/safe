@@ -3,11 +3,17 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = 3000;
+const MODEL_CANDIDATES = [
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+] as const;
 
 interface ChatTurn {
   role: 'user' | 'model';
@@ -26,7 +32,7 @@ function buildSystemInstruction(pageContext: string, hasImage: boolean): string 
   const base = [
     'You are SafeRoute 3D AI, a calm, authoritative, practical personal safety and navigation intelligence assistant.',
     "LANGUAGE RULE: Automatically detect the user's language (Urdu, Roman Urdu, English, Hindi, Arabic, Spanish, French, or any other language) and reply in the EXACT same language and script the user wrote or spoke in. If the user sends only an image without text, reply in clear, simple English or Roman Urdu depending on any visible text.",
-    'Keep responses concise, structured, actionable, and supportive for someone who may be in a stressful situation.',
+    'Keep responses concise (under ~250 words unless detailed safety instructions are needed), structured, actionable, and supportive for someone who may be in a stressful situation.',
   ];
 
   const roleMap: Record<string, string> = {
@@ -61,40 +67,14 @@ function buildSystemInstruction(pageContext: string, hasImage: boolean): string 
   return base.join('\n\n');
 }
 
-async function callGeminiModel(
-  model: string,
-  apiKey: string,
-  body: Record<string, unknown>
-): Promise<{ ok: boolean; status: number; reply?: string; error?: string }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'aistudio-build',
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    return { ok: false, status: res.status, error: errText };
-  }
-
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+function formatSdkError(err: unknown, model: string): { status: number; message: string } {
+  const errObj = err as { status?: number; message?: string };
+  const status = typeof errObj?.status === 'number' ? errObj.status : 502;
+  const rawMessage = err instanceof Error ? err.message : String(err || 'Unknown Google API error');
+  return {
+    status,
+    message: `[${model} HTTP ${status}] ${rawMessage}`,
   };
-
-  const reply = data?.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || '')
-    .join('')
-    .trim();
-
-  if (!reply) {
-    return { ok: false, status: 502, error: 'Empty response from Gemini model' };
-  }
-
-  return { ok: true, status: 200, reply };
 }
 
 async function startServer() {
@@ -123,14 +103,27 @@ async function startServer() {
       const history = Array.isArray(payload.history) ? payload.history : [];
       const pageContext = typeof payload.pageContext === 'string' ? payload.pageContext : '';
       const imageBase64 = typeof payload.imageBase64 === 'string' ? payload.imageBase64 : '';
-      const mimeType = typeof payload.mimeType === 'string' && payload.mimeType ? payload.mimeType : 'image/jpeg';
+      const mimeType =
+        typeof payload.mimeType === 'string' && payload.mimeType ? payload.mimeType : 'image/jpeg';
 
       if (!prompt && !imageBase64) {
         res.status(400).json({ error: 'Prompt or image is required.' });
         return;
       }
 
-      const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = history
+      const ai = new GoogleGenAI({
+        apiKey: apiKey.trim(),
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const contents: Array<{
+        role: 'user' | 'model';
+        parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
+      }> = history
         .filter((m) => m && typeof m.text === 'string' && m.text.trim())
         .slice(-12)
         .map((m) => ({
@@ -138,7 +131,7 @@ async function startServer() {
           parts: [{ text: m.text }],
         }));
 
-      const userParts: Array<Record<string, unknown>> = [
+      const userParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         {
           text:
             prompt ||
@@ -148,8 +141,8 @@ async function startServer() {
 
       if (imageBase64) {
         userParts.push({
-          inline_data: {
-            mime_type: mimeType,
+          inlineData: {
+            mimeType,
             data: imageBase64,
           },
         });
@@ -160,35 +153,37 @@ async function startServer() {
         parts: userParts,
       });
 
-      const requestBody = {
-        system_instruction: {
-          parts: [{ text: buildSystemInstruction(pageContext, Boolean(imageBase64)) }],
-        },
-        contents,
-        generationConfig: {
-          temperature: 0.5,
-          maxOutputTokens: 1024,
-        },
-      };
+      const systemInstruction = buildSystemInstruction(pageContext, Boolean(imageBase64));
+      const errors: string[] = [];
+      let lastStatus = 502;
 
-      let result = await callGeminiModel('gemini-2.5-flash-lite', apiKey, requestBody);
-      let modelUsed = 'gemini-2.5-flash-lite';
-
-      if (!result.ok) {
-        result = await callGeminiModel('gemini-2.5-flash', apiKey, requestBody);
-        modelUsed = 'gemini-2.5-flash';
+      for (const model of MODEL_CANDIDATES) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              systemInstruction,
+            },
+          });
+          const reply = response.text?.trim();
+          if (reply) {
+            res.json({
+              reply,
+              modelUsed: model,
+            });
+            return;
+          }
+          errors.push(`[${model}] Empty response from Gemini model`);
+        } catch (err) {
+          const formatted = formatSdkError(err, model);
+          lastStatus = formatted.status;
+          errors.push(formatted.message);
+        }
       }
 
-      if (!result.ok) {
-        res.status(result.status || 502).json({
-          error: result.error || 'Unable to reach Gemini safety engine.',
-        });
-        return;
-      }
-
-      res.json({
-        reply: result.reply,
-        modelUsed,
+      res.status(lastStatus || 502).json({
+        error: errors.join(' | ') || 'Unable to reach Gemini safety engine.',
       });
     } catch (err) {
       res.status(500).json({

@@ -165,7 +165,7 @@ export const Page4CheckInTimer: React.FC = () => {
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-[#00F5D4] px-4 py-3 text-sm font-semibold text-[#07090E] hover:bg-[#3afae0]"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                I Arrived Safe
+                I&apos;ve Arrived Safe
               </button>
             </div>
           )}
@@ -218,24 +218,24 @@ export const Page4CheckInTimer: React.FC = () => {
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void generateCheckInDraft('Roman Urdu + English')}
+              onClick={() => void generateCheckInDraft('Warm & Reassuring in English')}
               className="rounded-xl border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-3.5 py-2 text-xs font-medium text-[#00F5D4] hover:bg-[#00F5D4]/20"
             >
-              Draft Roman Urdu Update
+              Draft Reassuring Update
             </button>
             <button
               type="button"
-              onClick={() => void generateCheckInDraft('English')}
+              onClick={() => void generateCheckInDraft('Brief & Direct in English')}
               className="rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-medium text-[#F6E299] hover:bg-[#D4AF37]/20"
             >
-              Draft English Update
+              Draft Brief Update
             </button>
             <button
               type="button"
-              onClick={() => void generateCheckInDraft('Urdu script')}
+              onClick={() => void generateCheckInDraft('Formal & Detailed in English')}
               className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/10"
             >
-              Draft Urdu Script
+              Draft Detailed Update
             </button>
           </div>
 
@@ -256,7 +256,7 @@ export const Page4CheckInTimer: React.FC = () => {
             rows={5}
             value={
               buddyDraft ||
-              `Main safely nikal gaya/gayi hoon aur ${destInput || 'ghar'} ja raha/rahi hoon. Meri live location: ${mapsUrl}`
+              `I am on my way safely to ${destInput || 'Home'}. Here is my live location: ${mapsUrl}`
             }
             onChange={(e) => setBuddyDraft(e.target.value)}
             className="mt-4 w-full rounded-xl border border-white/15 bg-black/40 p-3.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
@@ -269,7 +269,7 @@ export const Page4CheckInTimer: React.FC = () => {
                   ? buildWhatsAppUrl(
                       primaryContact.phone,
                       buddyDraft ||
-                        `Main safely ${destInput || 'ghar'} ja raha/rahi hoon. Live location: ${mapsUrl}`
+                        `I am on my way safely to ${destInput || 'Home'}. Live location: ${mapsUrl}`
                     )
                   : `https://wa.me/?text=${encodeURIComponent(
                       buddyDraft || `My live location: ${mapsUrl}`

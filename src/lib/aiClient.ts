@@ -1,4 +1,9 @@
-import { isSupabaseConfigured, supabase } from './supabaseClient';
+import {
+  cleanSupabaseUrl,
+  isSupabaseConfigured,
+  supabase,
+  supabaseAnonKey,
+} from './supabaseClient';
 import type { ChatMessage, PageContextKey } from '../types/safety';
 
 export interface GeminiChatRequest {
@@ -14,32 +19,108 @@ export interface GeminiChatResponse {
   modelUsed?: string;
 }
 
+async function extractFullInvokeError(error: unknown): Promise<string> {
+  if (!error || typeof error !== 'object') {
+    return String(error || 'Unknown Supabase Edge Function error');
+  }
+
+  const errObj = error as { message?: string; name?: string; status?: number; context?: Response };
+  const parts: string[] = [];
+
+  if (errObj.message) {
+    parts.push(errObj.message);
+  }
+
+  const ctx = errObj.context;
+  if (ctx && typeof ctx.clone === 'function') {
+    try {
+      const cloned = ctx.clone();
+      const raw = await cloned.text();
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as { error?: string; message?: string; msg?: string };
+          const bodyMsg = parsed.error || parsed.message || parsed.msg || raw;
+          if (bodyMsg && !parts.includes(bodyMsg)) {
+            parts.push(`Details (HTTP ${ctx.status}): ${bodyMsg}`);
+          }
+        } catch {
+          parts.push(`Details (HTTP ${ctx.status}): ${raw}`);
+        }
+      } else if (ctx.status) {
+        parts.push(`HTTP ${ctx.status} ${ctx.statusText || ''}`.trim());
+      }
+    } catch {
+      // Ignore response read failure
+    }
+  } else if (ctx && typeof ctx.text === 'function') {
+    try {
+      const raw = await ctx.text();
+      if (raw) parts.push(raw);
+    } catch {
+      // Ignore
+    }
+  }
+
+  return parts.join(' — ') || 'Supabase Edge Function request failed.';
+}
+
+async function callLocalServerProxy(payload: GeminiChatRequest): Promise<GeminiChatResponse | null> {
+  try {
+    const res = await fetch('/functions/v1/gemini-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const rawText = await res.text();
+    const parsed = JSON.parse(rawText) as { reply?: string; modelUsed?: string };
+    if (res.ok && parsed.reply) {
+      return {
+        reply: parsed.reply,
+        modelUsed: parsed.modelUsed,
+      };
+    }
+  } catch {
+    // Ignore local proxy failure so caller reports original Edge Function error
+  }
+  return null;
+}
+
 export async function invokeGeminiChat(payload: GeminiChatRequest): Promise<GeminiChatResponse> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.functions.invoke<GeminiChatResponse>('gemini-chat', {
       body: payload,
     });
     if (error) {
-      throw new Error(error.message || 'Supabase Edge Function failed.');
+      const fullError = await extractFullInvokeError(error);
+      const localFallback = await callLocalServerProxy(payload);
+      if (localFallback) {
+        return localFallback;
+      }
+      if (/gemini-2\.5-flash|no longer available/i.test(fullError)) {
+        throw new Error(
+          `${fullError} — Please redeploy supabase/functions/gemini-chat/index.ts to your Supabase Edge Function.`
+        );
+      }
+      throw new Error(fullError);
     }
     if (!data?.reply) {
-      throw new Error('No reply received from SafeRoute AI.');
+      throw new Error(
+        `No reply received from gemini-chat at ${cleanSupabaseUrl}/functions/v1/gemini-chat`
+      );
     }
     return data;
   }
 
-  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
-  const endpoint = supabaseUrl
-    ? `${supabaseUrl.replace(/\/$/, '')}/functions/v1/gemini-chat`
+  const endpoint = cleanSupabaseUrl
+    ? `${cleanSupabaseUrl}/functions/v1/gemini-chat`
     : '/functions/v1/gemini-chat';
 
-  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || '';
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (anonKey) {
-    headers.Authorization = `Bearer ${anonKey}`;
-    headers.apikey = anonKey;
+  if (supabaseAnonKey) {
+    headers.Authorization = `Bearer ${supabaseAnonKey}`;
+    headers.apikey = supabaseAnonKey;
   }
 
   const res = await fetch(endpoint, {
@@ -48,19 +129,28 @@ export async function invokeGeminiChat(payload: GeminiChatRequest): Promise<Gemi
     body: JSON.stringify(payload),
   });
 
-  const data = (await res.json().catch(() => ({}))) as {
-    reply?: string;
-    modelUsed?: string;
-    error?: string;
-  };
+  const rawText = await res.text();
+  let parsed: { reply?: string; modelUsed?: string; error?: string; message?: string } = {};
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    // Non-JSON response
+  }
 
-  if (!res.ok || !data.reply) {
-    throw new Error(data.error || `SafeRoute AI request failed (${res.status})`);
+  if (!res.ok || !parsed.reply) {
+    if (cleanSupabaseUrl) {
+      const localFallback = await callLocalServerProxy(payload);
+      if (localFallback) {
+        return localFallback;
+      }
+    }
+    const detail = parsed.error || parsed.message || rawText || res.statusText || 'Unknown error';
+    throw new Error(`Edge Function error (HTTP ${res.status}) at ${endpoint}: ${detail}`);
   }
 
   return {
-    reply: data.reply,
-    modelUsed: data.modelUsed,
+    reply: parsed.reply,
+    modelUsed: parsed.modelUsed,
   };
 }
 

@@ -340,17 +340,17 @@ const SafeRouteShell: React.FC = () => {
                   primaryContact
                     ? buildWhatsAppUrl(
                         primaryContact.phone,
-                        `Main safely ${arrivedSafeNotice.label} pohanch gaya/gayi hoon. Location: ${mapsUrl}`
+                        `I've arrived safely at ${arrivedSafeNotice.label}. Location: ${mapsUrl}`
                       )
                     : `https://wa.me/?text=${encodeURIComponent(
-                        `Arrived safe at ${arrivedSafeNotice.label}: ${mapsUrl}`
+                        `I've arrived safely at ${arrivedSafeNotice.label}. Location: ${mapsUrl}`
                       )}`
                 }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rounded-xl bg-[#00F5D4] px-3.5 py-2 text-xs font-semibold text-[#07090E]"
               >
-                Notify Arrived Safe
+                I&apos;ve Arrived Safe
               </a>
               <button
                 type="button"

@@ -20,7 +20,7 @@ import {
 type CallPhase = 'idle' | 'ringing' | 'connected';
 
 export const Page5FakeCall: React.FC = () => {
-  const [callerName, setCallerName] = useState('Ammi (Home)');
+  const [callerName, setCallerName] = useState('Mom (Home)');
   const [callerLabel, setCallerLabel] = useState('Mobile · Lahore');
   const [delaySec, setDelaySec] = useState(0);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -30,7 +30,7 @@ export const Page5FakeCall: React.FC = () => {
   const [speaker, setSpeaker] = useState(false);
 
   const [scenario, setScenario] = useState('Need to leave an uncomfortable ride or gathering');
-  const [scriptLang, setScriptLang] = useState('Roman Urdu');
+  const [scriptLang, setScriptLang] = useState('English');
   const [scriptText, setScriptText] = useState<string | null>(null);
   const [scriptLoading, setScriptLoading] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
@@ -137,7 +137,7 @@ export const Page5FakeCall: React.FC = () => {
               className="mt-1.5 h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
             />
             <div className="mt-2 flex flex-wrap gap-2">
-              {['Ammi (Home)', 'Abbu', 'Office Lead', 'Brother'].map((preset) => (
+              {['Mom (Home)', 'Dad', 'Office Lead', 'Brother'].map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -223,7 +223,7 @@ export const Page5FakeCall: React.FC = () => {
                 className="h-9 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
               />
               <div className="flex items-center gap-2">
-                {['Roman Urdu', 'Urdu', 'English'].map((l) => (
+                {['English', 'Urdu', 'Spanish'].map((l) => (
                   <button
                     key={l}
                     type="button"

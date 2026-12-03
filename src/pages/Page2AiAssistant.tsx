@@ -273,7 +273,7 @@ export const Page2AiAssistant: React.FC = () => {
             SafeRoute AI Assistant
           </h1>
           <p className="mt-1 text-sm text-slate-300">
-            Two-way voice in Urdu, Roman Urdu &amp; English, instant Photo Mode vision, and visual route generation.
+            Two-way multilingual voice &amp; chat, instant Photo Mode vision, and visual route generation.
           </p>
         </div>
 
@@ -389,7 +389,7 @@ export const Page2AiAssistant: React.FC = () => {
                   className="rounded-lg border border-white/15 bg-[#0D111A] px-2.5 py-1 text-xs text-white focus:border-[#00F5D4] focus:outline-none"
                 >
                   <option value="en-US">English</option>
-                  <option value="ur-PK">Urdu / Roman Urdu</option>
+                  <option value="ur-PK">Urdu</option>
                   <option value="hi-IN">Hindi</option>
                   <option value="ar-SA">Arabic</option>
                 </select>
@@ -416,8 +416,8 @@ export const Page2AiAssistant: React.FC = () => {
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-5 text-sm text-slate-300">
                   <p className="font-medium text-[#D4AF37]">Ready to assist in your language</p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                    Ask in Urdu, Roman Urdu, English, Hindi, Arabic, Spanish, or French. Send a
-                    photo using Camera Kholo or Photo Bhejo for instant street or document review.
+                    Ask in any language (English, Urdu, Hindi, Arabic, Spanish, or French). Send a
+                    photo using Open Camera or Upload Photo for instant street or document review.
                   </p>
                 </div>
               )}
@@ -497,7 +497,7 @@ export const Page2AiAssistant: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-3 py-1.5 text-xs font-medium text-[#00F5D4] hover:bg-[#00F5D4]/20"
                 >
                   <Camera className="h-3.5 w-3.5" />
-                  Camera Kholo
+                  Open Camera
                 </button>
                 <button
                   type="button"
@@ -505,7 +505,7 @@ export const Page2AiAssistant: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#D4AF37] hover:bg-[#D4AF37]/20"
                 >
                   <ImagePlus className="h-3.5 w-3.5" />
-                  Photo Bhejo
+                  Upload Photo
                 </button>
               </div>
               <form
@@ -572,7 +572,7 @@ export const Page2AiAssistant: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-xl bg-[#00F5D4] px-5 py-3 text-sm font-semibold text-[#07090E] transition hover:bg-[#3afae0]"
             >
               <Camera className="h-4 w-4" />
-              Camera Kholo
+              Open Camera
             </button>
             <button
               type="button"
@@ -580,7 +580,7 @@ export const Page2AiAssistant: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-5 py-3 text-sm font-semibold text-[#F6E299] transition hover:bg-[#D4AF37]/25"
             >
               <ImagePlus className="h-4 w-4" />
-              Photo Bhejo
+              Upload Photo
             </button>
           </div>
 
@@ -600,7 +600,7 @@ export const Page2AiAssistant: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-[#00F5D4] hover:bg-white/10"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Dobara Photo Lo
+                    Retake Photo
                   </button>
                 </div>
               )}

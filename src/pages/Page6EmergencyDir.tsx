@@ -231,7 +231,7 @@ export const Page6EmergencyDir: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-4 py-2.5 text-xs font-medium text-[#00F5D4] hover:bg-[#00F5D4]/20"
               >
                 <Camera className="h-4 w-4" />
-                Camera Kholo
+                Open Camera
               </button>
               <button
                 type="button"
@@ -239,7 +239,7 @@ export const Page6EmergencyDir: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-white/10"
               >
                 <ImagePlus className="h-4 w-4" />
-                Photo Bhejo
+                Upload Photo
               </button>
             </div>
           </form>

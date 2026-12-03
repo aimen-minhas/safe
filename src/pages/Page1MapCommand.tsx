@@ -229,7 +229,7 @@ export const Page1MapCommand: React.FC = () => {
 
             <p className="mt-2.5 text-xs text-slate-300">
               Detects <span className="text-[#00F5D4]">&ldquo;help help&rdquo;</span> or{' '}
-              <span className="text-[#00F5D4]">&ldquo;bachao bachao&rdquo;</span> within 4 seconds.
+              <span className="text-[#00F5D4]">&ldquo;help me help me&rdquo;</span> within 4 seconds.
             </p>
             {voiceGuardTranscript && (
               <p className="mt-1.5 truncate rounded-lg bg-black/40 px-2.5 py-1 text-[11px] text-slate-400">
@@ -311,14 +311,14 @@ export const Page1MapCommand: React.FC = () => {
         </div>
       </div>
 
-      {/* Meri SOS History & Evidence Vault */}
+      {/* My SOS History & Evidence Vault */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* SOS Audit History */}
         <section className="luxury-glass rounded-2xl p-5">
           <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-white">
-                Meri SOS History &amp; Audit Log
+                My SOS History &amp; Evidence Vault
               </h2>
               <p className="text-xs text-slate-400">
                 Every SOS trigger, low-battery alert, and check-in alert stored locally
