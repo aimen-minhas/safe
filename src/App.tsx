@@ -374,6 +374,12 @@ const SafeRouteShell: React.FC = () => {
       {/* Main Active Page Viewport */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{renderPage()}</main>
 
+      <footer className="mx-auto max-w-7xl px-4 pb-6 pt-2 text-center sm:px-6">
+        <p className="text-xs font-medium tracking-wide text-[#D4AF37]/85">
+          Thanks for using SafeRoute3D
+        </p>
+      </footer>
+
       {/* Persistent Floating Action Dock (Quick-SOS + Stealth Audio Rec + Page AI Drawer) */}
       <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5">
         <button
