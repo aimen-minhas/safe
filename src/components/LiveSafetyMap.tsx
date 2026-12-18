@@ -1,14 +1,55 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, ShieldCheck, AlertTriangle, Building2, HeartPulse } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Crosshair,
+  GraduationCap,
+  HeartPulse,
+  Loader2,
+  MapPin,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useSafety } from '../context/SafetyContext';
+import { getDistanceMeters } from '../lib/hardware';
+
+interface SearchPlaceResult {
+  id: string;
+  name: string;
+  displayName: string;
+  category: string;
+  lat: number;
+  lng: number;
+  boundingBox?: [number, number, number, number];
+}
+
+function formatCategoryLabel(rawClass?: string, rawType?: string): string {
+  const value = (rawType || rawClass || 'place').replace(/_/g, ' ');
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function formatDistanceLabel(meters: number): string {
+  if (meters < 1000) return `${Math.round(meters)} m away`;
+  return `${(meters / 1000).toFixed(1)} km away`;
+}
 
 export const LiveSafetyMap: React.FC = () => {
   const { activeCoords, zones, gpsStatus, demoCity, homeGeoFence } = useSafety();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const searchLayerGroupRef = useRef<L.LayerGroup | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchPlaceResult[]>([]);
+  const [selectedPlace, setSelectedPlace] = useState<SearchPlaceResult | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const skipNextAutocompleteRef = useRef(false);
 
   useEffect(() => {
     const el = mapContainerRef.current;
@@ -27,13 +68,16 @@ export const LiveSafetyMap: React.FC = () => {
     }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
+    const searchGroup = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
     layerGroupRef.current = group;
+    searchLayerGroupRef.current = searchGroup;
 
     return () => {
       map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
+      searchLayerGroupRef.current = null;
     };
   }, []);
 
@@ -146,12 +190,391 @@ export const LiveSafetyMap: React.FC = () => {
     });
   }, [activeCoords.lat, activeCoords.lng, zones, demoCity, gpsStatus, homeGeoFence]);
 
+  // Render searched place pins
+  useEffect(() => {
+    const searchGroup = searchLayerGroupRef.current;
+    if (!searchGroup) return;
+
+    searchGroup.clearLayers();
+
+    const pinsToRender =
+      searchResults.length > 0 ? searchResults : selectedPlace ? [selectedPlace] : [];
+
+    pinsToRender.forEach((place) => {
+      const isSelected = selectedPlace?.id === place.id;
+      const pinColor = isSelected ? '#D4AF37' : '#00F5D4';
+      const size = isSelected ? 30 : 22;
+
+      const icon = L.divIcon({
+        className: 'saferoute-search-pin',
+        html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:#07090E;border:2.5px solid ${pinColor};color:${pinColor};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${
+          isSelected ? 13 : 11
+        }px;box-shadow:0 0 14px ${pinColor}66;">★</div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+
+      const mapsLink = `https://www.google.com/maps?q=${place.lat},${place.lng}`;
+      const distText = formatDistanceLabel(
+        getDistanceMeters(activeCoords.lat, activeCoords.lng, place.lat, place.lng)
+      );
+
+      const marker = L.marker([place.lat, place.lng], { icon }).bindPopup(
+        `<div style="font-size:12px;max-width:230px;">
+          <strong style="color:${pinColor};">${place.name}</strong><br/>
+          <span style="opacity:0.8;">${place.category} · ${distText}</span><br/>
+          <p style="margin-top:4px;opacity:0.85;">${place.displayName}</p>
+          <a href="${mapsLink}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;color:#00F5D4;text-decoration:underline;">Open in Google Maps</a>
+        </div>`
+      );
+
+      marker.addTo(searchGroup);
+      if (isSelected) {
+        marker.openPopup();
+      }
+    });
+  }, [searchResults, selectedPlace, activeCoords.lat, activeCoords.lng]);
+
+  const focusPlaceOnMap = (place: SearchPlaceResult) => {
+    setSelectedPlace(place);
+    setDropdownOpen(false);
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (place.boundingBox) {
+      const [south, north, west, east] = place.boundingBox;
+      const latSpan = Math.abs(north - south);
+      const lngSpan = Math.abs(east - west);
+      if (!Number.isNaN(south) && (latSpan > 0.015 || lngSpan > 0.015)) {
+        map.fitBounds(
+          [
+            [south, west],
+            [north, east],
+          ],
+          { padding: [30, 30], maxZoom: 15, animate: true }
+        );
+        return;
+      }
+    }
+
+    map.setView([place.lat, place.lng], 15, { animate: true });
+  };
+
+  const fetchPlaces = async (
+    trimmed: string,
+    biasNearCurrentMap: boolean,
+    signal?: AbortSignal
+  ): Promise<SearchPlaceResult[]> => {
+    const params = new URLSearchParams({
+      format: 'jsonv2',
+      q: trimmed,
+      limit: '8',
+      addressdetails: '1',
+    });
+
+    if (biasNearCurrentMap && mapInstanceRef.current) {
+      const bounds = mapInstanceRef.current.getBounds();
+      params.set(
+        'viewbox',
+        `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`
+      );
+      params.set('bounded', '0');
+    }
+
+    let mapped: SearchPlaceResult[] = [];
+
+    const nomRes = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+      {
+        headers: { Accept: 'application/json' },
+        signal,
+      }
+    );
+
+    if (nomRes.ok) {
+      const nomData = (await nomRes.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        name?: string;
+        class?: string;
+        type?: string;
+        lat: string;
+        lon: string;
+        boundingbox?: [string, string, string, string];
+      }>;
+
+      mapped = nomData.map((item) => ({
+        id: String(item.place_id),
+        name: item.name || item.display_name.split(',')[0].trim(),
+        displayName: item.display_name,
+        category: formatCategoryLabel(item.class, item.type),
+        lat: Number(item.lat),
+        lng: Number(item.lon),
+        boundingBox: item.boundingbox
+          ? [
+              Number(item.boundingbox[0]),
+              Number(item.boundingbox[1]),
+              Number(item.boundingbox[2]),
+              Number(item.boundingbox[3]),
+            ]
+          : undefined,
+      }));
+    }
+
+    if (mapped.length === 0) {
+      const photonUrl = new URL('https://photon.komoot.io/api/');
+      photonUrl.searchParams.set('q', trimmed);
+      photonUrl.searchParams.set('limit', '8');
+      if (biasNearCurrentMap) {
+        const center = mapInstanceRef.current?.getCenter();
+        photonUrl.searchParams.set('lat', String(center?.lat ?? activeCoords.lat));
+        photonUrl.searchParams.set('lon', String(center?.lng ?? activeCoords.lng));
+      }
+
+      const phoRes = await fetch(photonUrl.toString(), {
+        headers: { Accept: 'application/json' },
+        signal,
+      });
+      if (phoRes.ok) {
+        const phoData = (await phoRes.json()) as {
+          features?: Array<{
+            geometry: { coordinates: [number, number] };
+            properties: {
+              osm_id?: number;
+              name?: string;
+              city?: string;
+              state?: string;
+              country?: string;
+              osm_value?: string;
+              osm_key?: string;
+            };
+          }>;
+        };
+        mapped = (phoData.features || []).map((f, idx) => {
+          const p = f.properties;
+          const title = p.name || p.city || p.country || trimmed;
+          const parts = [p.name, p.city, p.state, p.country].filter(Boolean);
+          return {
+            id: `ph_${p.osm_id || idx}_${f.geometry.coordinates[0]}`,
+            name: title,
+            displayName: parts.join(', ') || title,
+            category: formatCategoryLabel(p.osm_key, p.osm_value),
+            lng: f.geometry.coordinates[0],
+            lat: f.geometry.coordinates[1],
+          };
+        });
+      }
+    }
+
+    return mapped;
+  };
+
+  // Live debounced autocomplete suggestions as user types
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (skipNextAutocompleteRef.current) {
+      skipNextAutocompleteRef.current = false;
+      return;
+    }
+    if (trimmed.length < 3) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        setSearching(true);
+        setSearchError(null);
+        const mapped = await fetchPlaces(trimmed, false, controller.signal);
+        setSearchResults(mapped);
+        if (mapped.length > 0) {
+          setDropdownOpen(true);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          // Silent on live typing; explicit submit shows any error
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 450);
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const runPlaceSearch = async (rawQuery: string, biasNearCurrentMap = false) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return;
+
+    setSearching(true);
+    setSearchError(null);
+    setDropdownOpen(true);
+
+    try {
+      const mapped = await fetchPlaces(trimmed, biasNearCurrentMap);
+      setSearchResults(mapped);
+      if (mapped.length === 0) {
+        setSearchError(`No locations found for "${trimmed}". Try adding a city or country name.`);
+      } else {
+        focusPlaceOnMap(mapped[0]);
+      }
+    } catch {
+      setSearchError('Unable to reach map search service. Check your connection and try again.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleQuickFind = (label: string, queryTerm: string) => {
+    skipNextAutocompleteRef.current = true;
+    setSearchQuery(label);
+    void runPlaceSearch(queryTerm, true);
+  };
+
+  const clearSearch = () => {
+    skipNextAutocompleteRef.current = true;
+    setSearchQuery('');
+    setSearchResults([]);
+    setSelectedPlace(null);
+    setSearchError(null);
+    setDropdownOpen(false);
+  };
+
   const handleRecenter = () => {
     mapInstanceRef.current?.setView([activeCoords.lat, activeCoords.lng], 15, { animate: true });
   };
 
   return (
     <div className="luxury-glass relative overflow-hidden rounded-2xl">
+      {/* Global Map Place Search Bar */}
+      <div className="relative z-20 border-b border-white/10 bg-[#090C14]/85 px-4 py-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runPlaceSearch(searchQuery, false);
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <div className="relative flex-1 min-w-[210px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#D4AF37]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onFocus={() => {
+                if (searchResults.length > 0) setDropdownOpen(true);
+              }}
+              placeholder="Search any country, city, village, school, hospital..."
+              className="h-10 w-full rounded-xl border border-white/15 bg-white/5 pl-9 pr-8 text-xs text-white placeholder-slate-400 focus:border-[#D4AF37] focus:outline-none sm:text-sm"
+            />
+            {(searchQuery || selectedPlace) && (
+              <button
+                type="button"
+                onClick={clearSearch}
+                aria-label="Clear map search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={searching || !searchQuery.trim()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#07090E] transition hover:bg-[#e5c24f] disabled:opacity-45 whitespace-nowrap"
+          >
+            {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+            Find on Map
+          </button>
+        </form>
+
+        {/* Quick Nearby Category Buttons */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-medium text-slate-400">Quick Find Nearby:</span>
+          <button
+            type="button"
+            onClick={() => handleQuickFind('Hospital near me', 'hospital')}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#00F5D4]/30 bg-[#00F5D4]/10 px-2.5 py-1 text-[11px] font-medium text-[#00F5D4] transition hover:bg-[#00F5D4]/20"
+          >
+            <HeartPulse className="h-3 w-3" />
+            Hospitals
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickFind('School near me', 'school')}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-2.5 py-1 text-[11px] font-medium text-[#F6E299] transition hover:bg-[#D4AF37]/20"
+          >
+            <GraduationCap className="h-3 w-3" />
+            Schools
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickFind('Police Station near me', 'police station')}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-[#D4AF37]/40 hover:text-[#D4AF37]"
+          >
+            <Building2 className="h-3 w-3" />
+            Police
+          </button>
+        </div>
+
+        {searchError && (
+          <p className="mt-2 text-xs text-[#FF8CA8]">{searchError}</p>
+        )}
+
+        {/* Search Results List */}
+        {dropdownOpen && searchResults.length > 0 && (
+          <div className="mt-2.5 max-h-56 overflow-y-auto rounded-xl border border-[#D4AF37]/30 bg-[#07090E]/95 p-1.5 shadow-2xl">
+            <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-slate-400">
+              <span>{searchResults.length} matching places found — tap any to jump on map</span>
+              <button
+                type="button"
+                onClick={() => setDropdownOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                Hide
+              </button>
+            </div>
+            {searchResults.map((place) => {
+              const dist = formatDistanceLabel(
+                getDistanceMeters(activeCoords.lat, activeCoords.lng, place.lat, place.lng)
+              );
+              const isSelected = selectedPlace?.id === place.id;
+              return (
+                <button
+                  key={place.id}
+                  type="button"
+                  onClick={() => focusPlaceOnMap(place)}
+                  className={`flex w-full items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition ${
+                    isSelected ? 'bg-[#D4AF37]/20 text-white' : 'hover:bg-white/5 text-slate-200'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+                      <span className="truncate text-xs font-semibold text-white">{place.name}</span>
+                      <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-[#00F5D4]">
+                        {place.category}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate pl-5 text-[11px] text-slate-400">
+                      {place.displayName}
+                    </p>
+                  </div>
+                  <span className="font-mono-tabular shrink-0 text-[11px] text-slate-400">
+                    {dist}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Legend & Center GPS Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
           <span className="inline-flex items-center gap-1.5">
@@ -172,17 +595,29 @@ export const LiveSafetyMap: React.FC = () => {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRecenter}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#D4AF37] transition hover:bg-[#D4AF37]/20 whitespace-nowrap shrink-0"
-        >
-          <Crosshair className="h-3.5 w-3.5" />
-          Center GPS
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {selectedPlace && !dropdownOpen && searchResults.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setDropdownOpen(true)}
+              className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-[#D4AF37]/40 hover:text-[#D4AF37]"
+            >
+              Results ({searchResults.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#D4AF37] transition hover:bg-[#D4AF37]/20 whitespace-nowrap shrink-0"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            Center GPS
+          </button>
+        </div>
       </div>
 
       <div ref={mapContainerRef} className="h-[390px] w-full sm:h-[440px]" />
     </div>
   );
 };
+
