@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Fingerprint,
   Home,
   Loader2,
   MessageCircle,
   Play,
   Plus,
   Send,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -37,6 +39,7 @@ export const Page4CheckInTimer: React.FC = () => {
     setCurrentPage,
     prefilledCheckIn,
     clearPrefilledCheckIn,
+    triggerLoudSOS,
   } = useSafety();
 
   const [minutesInput, setMinutesInput] = useState(20);
@@ -44,6 +47,8 @@ export const Page4CheckInTimer: React.FC = () => {
   const [buddyDraft, setBuddyDraft] = useState('');
   const [buddyLoading, setBuddyLoading] = useState(false);
   const [buddyError, setBuddyError] = useState<string | null>(null);
+  const [deadManHolding, setDeadManHolding] = useState(false);
+  const [deadManGraceSec, setDeadManGraceSec] = useState<number | null>(null);
 
   useEffect(() => {
     if (!prefilledCheckIn) return;
@@ -53,6 +58,40 @@ export const Page4CheckInTimer: React.FC = () => {
     }
     clearPrefilledCheckIn();
   }, [prefilledCheckIn, checkIn.active, clearPrefilledCheckIn]);
+
+  useEffect(() => {
+    if (deadManGraceSec === null) return;
+    if (deadManGraceSec <= 0) {
+      setDeadManGraceSec(null);
+      triggerLoudSOS(
+        "Dead-Man's Switch",
+        `Safety grip released en route to ${destInput || 'Destination'} without disarming in 5s`
+      );
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDeadManGraceSec((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [deadManGraceSec, destInput, triggerLoudSOS]);
+
+  const handleDeadManPressStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.currentTarget.setPointerCapture) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture unsupported
+      }
+    }
+    setDeadManGraceSec(null);
+    setDeadManHolding(true);
+  };
+
+  const handleDeadManRelease = () => {
+    if (!deadManHolding) return;
+    setDeadManHolding(false);
+    setDeadManGraceSec(5);
+  };
 
   const mapsUrl = buildMapsUrl(activeCoords.lat, activeCoords.lng);
   const primaryContact = contacts[0];
@@ -308,6 +347,55 @@ export const Page4CheckInTimer: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Hold-to-Stay-Safe Dead-Man's Switch */}
+      <section className="luxury-glass-crimson rounded-2xl p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-[#FF2A5F]" />
+              <h2 className="font-display text-lg font-semibold text-white">
+                Hold-to-Stay-Safe (Dead-Man&apos;s Switch)
+              </h2>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">
+              Press and hold the safety pad while walking through an unsafe street. If your grip
+              is released or your phone is dropped, you have 5 seconds to confirm you are safe
+              before Loud SOS &amp; Stealth Audio Evidence activate automatically.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {deadManGraceSec !== null ? (
+              <button
+                type="button"
+                onClick={() => setDeadManGraceSec(null)}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#00F5D4] px-6 py-3 text-sm font-bold text-[#07090E] shadow-lg shadow-[#00F5D4]/30 transition hover:bg-[#3afae0] whitespace-nowrap"
+              >
+                <CheckCircle2 className="h-5 w-5" />
+                I&apos;m OK — Cancel SOS ({deadManGraceSec}s)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onPointerDown={handleDeadManPressStart}
+                onPointerUp={handleDeadManRelease}
+                onPointerCancel={handleDeadManRelease}
+                className={`inline-flex min-h-[48px] select-none touch-none items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-semibold transition whitespace-nowrap ${
+                  deadManHolding
+                    ? 'border border-[#00F5D4] bg-[#00F5D4]/25 text-[#00F5D4] shadow-lg shadow-[#00F5D4]/25 scale-[0.98]'
+                    : 'bg-[#FF2A5F] text-white shadow-lg shadow-[#FF2A5F]/30 hover:bg-[#ff4271]'
+                }`}
+              >
+                <Fingerprint className="h-5 w-5" />
+                {deadManHolding
+                  ? 'Armed — Keep Holding (Release starts 5s SOS)'
+                  : 'Hold While Walking Safe'}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

@@ -6,6 +6,7 @@ import {
   Building2,
   Clock,
   Crosshair,
+  Flag,
   GraduationCap,
   HeartPulse,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Navigation,
   Search,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useSafety } from '../context/SafetyContext';
@@ -51,8 +53,17 @@ function formatDistanceLabel(meters: number): string {
 }
 
 export const LiveSafetyMap: React.FC = () => {
-  const { activeCoords, zones, gpsStatus, demoCity, homeGeoFence, launchCheckInToDestination } =
-    useSafety();
+  const {
+    activeCoords,
+    zones,
+    customZones,
+    addCustomZone,
+    removeCustomZone,
+    gpsStatus,
+    demoCity,
+    homeGeoFence,
+    launchCheckInToDestination,
+  } = useSafety();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
@@ -67,7 +78,16 @@ export const LiveSafetyMap: React.FC = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeRoute, setActiveRoute] = useState<ActiveRouteInfo | null>(null);
   const [routingLoading, setRoutingLoading] = useState(false);
+  const [pinComposerOpen, setPinComposerOpen] = useState(false);
+  const [pinCategory, setPinCategory] = useState<'caution' | 'safe' | 'police'>('caution');
+  const [pinTitle, setPinTitle] = useState('');
+  const [pinCoords, setPinCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const pinComposerOpenRef = useRef(false);
   const skipNextAutocompleteRef = useRef(false);
+
+  useEffect(() => {
+    pinComposerOpenRef.current = pinComposerOpen;
+  }, [pinComposerOpen]);
 
   useEffect(() => {
     const el = mapContainerRef.current;
@@ -92,6 +112,12 @@ export const LiveSafetyMap: React.FC = () => {
     layerGroupRef.current = group;
     searchLayerGroupRef.current = searchGroup;
     routeLayerGroupRef.current = routeGroup;
+
+    map.on('click', (ev: L.LeafletMouseEvent) => {
+      if (pinComposerOpenRef.current) {
+        setPinCoords({ lat: ev.latlng.lat, lng: ev.latlng.lng });
+      }
+    });
 
     return () => {
       map.remove();
@@ -739,6 +765,27 @@ export const LiveSafetyMap: React.FC = () => {
           )}
           <button
             type="button"
+            onClick={() => {
+              setPinComposerOpen((prev) => !prev);
+              if (!pinComposerOpen) {
+                setPinCoords(
+                  selectedPlace
+                    ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
+                    : { lat: activeCoords.lat, lng: activeCoords.lng }
+                );
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition whitespace-nowrap shrink-0 ${
+              pinComposerOpen
+                ? 'border-[#FF2A5F]/55 bg-[#FF2A5F]/20 text-[#FF8CA8]'
+                : 'border-white/15 bg-white/5 text-slate-200 hover:border-[#D4AF37]/40 hover:text-[#D4AF37]'
+            }`}
+          >
+            <Flag className="h-3.5 w-3.5" />
+            {pinComposerOpen ? 'Close Pin Tool' : 'Report Hazard / Safe Pin'}
+          </button>
+          <button
+            type="button"
             onClick={handleRecenter}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#D4AF37] transition hover:bg-[#D4AF37]/20 whitespace-nowrap shrink-0"
           >
@@ -747,6 +794,131 @@ export const LiveSafetyMap: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Crowd-Sourced Hazard / Safe Haven Pin Composer */}
+      {pinComposerOpen && (
+        <div className="border-b border-white/10 bg-[#090C14]/95 px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-white">
+              Community Safety Pin{' '}
+              <span className="font-normal text-slate-400">
+                (tap anywhere on the map to move target coordinates)
+              </span>
+            </p>
+            <span className="font-mono-tabular text-[11px] text-[#00F5D4]">
+              {(pinCoords?.lat ?? activeCoords.lat).toFixed(5)},{' '}
+              {(pinCoords?.lng ?? activeCoords.lng).toFixed(5)}
+            </span>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const target = pinCoords ?? { lat: activeCoords.lat, lng: activeCoords.lng };
+              const defaultName =
+                pinCategory === 'caution'
+                  ? 'Reported Unlit Hazard'
+                  : pinCategory === 'safe'
+                    ? 'Verified 24/7 Safe Haven'
+                    : 'Active Police / Guard Post';
+              addCustomZone({
+                name: pinTitle.trim() || defaultName,
+                category: pinCategory,
+                lat: target.lat,
+                lng: target.lng,
+                radiusMeters: pinCategory === 'police' ? 120 : 220,
+                safetyScore: pinCategory === 'caution' ? 28 : pinCategory === 'safe' ? 92 : 95,
+                lighting:
+                  pinCategory === 'caution'
+                    ? 'Community Caution Alert'
+                    : pinCategory === 'safe'
+                      ? 'Well-Lit Safe Refuge'
+                      : 'Active Security Presence',
+                description:
+                  pinCategory === 'caution'
+                    ? 'Community-flagged caution area — scanned automatically during route planning.'
+                    : 'Community-verified safe refuge or security patrol.',
+              });
+              setPinTitle('');
+              setPinComposerOpen(false);
+            }}
+            className="mt-2.5 flex flex-wrap items-center gap-2"
+          >
+            <div className="flex items-center gap-1 rounded-xl bg-black/50 p-1">
+              <button
+                type="button"
+                onClick={() => setPinCategory('caution')}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition whitespace-nowrap ${
+                  pinCategory === 'caution'
+                    ? 'bg-[#FF2A5F] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Hazard / Unlit
+              </button>
+              <button
+                type="button"
+                onClick={() => setPinCategory('safe')}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition whitespace-nowrap ${
+                  pinCategory === 'safe'
+                    ? 'bg-[#00F5D4] text-[#07090E]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                24/7 Safe Spot
+              </button>
+              <button
+                type="button"
+                onClick={() => setPinCategory('police')}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition whitespace-nowrap ${
+                  pinCategory === 'police'
+                    ? 'bg-[#D4AF37] text-[#07090E]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Guard / Patrol
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={pinTitle}
+              onChange={(e) => setPinTitle(e.target.value)}
+              placeholder="e.g., Broken streetlights or Open 24/7 pharmacy..."
+              className="h-9 min-w-[200px] flex-1 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
+            />
+
+            <button
+              type="submit"
+              className="h-9 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#07090E] transition hover:bg-[#e5c24f] whitespace-nowrap"
+            >
+              Pin on Map
+            </button>
+          </form>
+
+          {customZones.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
+              <span className="text-[11px] text-slate-400">Your pins:</span>
+              {customZones.map((cz) => (
+                <span
+                  key={cz.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-200"
+                >
+                  <span>{cz.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeCustomZone(cz.id)}
+                    aria-label={`Remove pin ${cz.name}`}
+                    className="text-slate-400 hover:text-[#FF8CA8]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div ref={mapContainerRef} className="h-[390px] w-full sm:h-[440px]" />
 

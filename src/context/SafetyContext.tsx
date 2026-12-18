@@ -16,6 +16,7 @@ import type {
   DemoCityId,
   EvidenceRecording,
   HomeGeoFence,
+  MedicalIdProfile,
   PageId,
   SOSEvent,
   SOSTriggerType,
@@ -33,7 +34,16 @@ const STORAGE_KEYS = {
   STEALTH_PIN: 'saferoute_stealth_pin',
   DEMO_CITY: 'saferoute_demo_city',
   RIDE_TAG: 'saferoute_ride_tag',
+  CUSTOM_ZONES: 'saferoute_custom_zones',
+  MEDICAL_ID: 'saferoute_medical_id',
 } as const;
+
+const DEFAULT_MEDICAL_ID: MedicalIdProfile = {
+  fullName: '',
+  bloodType: '',
+  allergies: '',
+  emergencyNote: '',
+};
 
 const DEFAULT_CONTACTS: TrustedContact[] = [
   { id: 'c1', name: 'Mom (Home)', phone: '+923001234567', relation: 'Mother' },
@@ -117,6 +127,7 @@ interface SafetyContextValue {
   dispatchModal: { open: boolean; event: SOSEvent | null; sirenActive: boolean };
   triggerLoudSOS: (triggerType?: SOSTriggerType, note?: string) => void;
   triggerSilentSOS: () => void;
+  triggerCovertDuressSOS: () => void;
   cancelActiveAlert: () => void;
   silentToast: string | null;
   // Voice SOS Guard
@@ -159,6 +170,13 @@ interface SafetyContextValue {
   rideTag: string;
   setRideTag: (tag: string) => void;
   shareLiveLocation: (customLabel?: string) => Promise<void>;
+  // Community Hazard & Safe Pins
+  customZones: SafetyZone[];
+  addCustomZone: (zone: Omit<SafetyZone, 'id' | 'isCustom'>) => void;
+  removeCustomZone: (id: string) => void;
+  // Emergency Medical ID
+  medicalId: MedicalIdProfile;
+  setMedicalId: (profile: MedicalIdProfile) => void;
   // AI Drawer
   aiDrawerOpen: boolean;
   setAiDrawerOpen: (open: boolean) => void;
@@ -263,6 +281,12 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [rideTag, setRideTagState] = useState<string>(() =>
     safeLoad<string>(STORAGE_KEYS.RIDE_TAG, '')
   );
+  const [customZones, setCustomZones] = useState<SafetyZone[]>(() =>
+    safeLoad<SafetyZone[]>(STORAGE_KEYS.CUSTOM_ZONES, [])
+  );
+  const [medicalId, setMedicalIdState] = useState<MedicalIdProfile>(() =>
+    safeLoad<MedicalIdProfile>(STORAGE_KEYS.MEDICAL_ID, DEFAULT_MEDICAL_ID)
+  );
 
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
@@ -342,6 +366,48 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
+  const addCustomZone = useCallback((zone: Omit<SafetyZone, 'id' | 'isCustom'>) => {
+    const nextZone: SafetyZone = {
+      ...zone,
+      id: 'cz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      isCustom: true,
+    };
+    setCustomZones((prev) => {
+      const updated = [nextZone, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_ZONES, JSON.stringify(updated));
+      } catch {
+        // Ignore
+      }
+      return updated;
+    });
+    setSilentToast(`Pinned "${nextZone.name}" on SafeRoute Map.`);
+    window.setTimeout(() => setSilentToast(null), 3500);
+  }, []);
+
+  const removeCustomZone = useCallback((id: string) => {
+    setCustomZones((prev) => {
+      const updated = prev.filter((z) => z.id !== id);
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_ZONES, JSON.stringify(updated));
+      } catch {
+        // Ignore
+      }
+      return updated;
+    });
+  }, []);
+
+  const setMedicalId = useCallback((profile: MedicalIdProfile) => {
+    setMedicalIdState(profile);
+    try {
+      localStorage.setItem(STORAGE_KEYS.MEDICAL_ID, JSON.stringify(profile));
+    } catch {
+      // Ignore
+    }
+    setSilentToast('Emergency Medical ID saved locally.');
+    window.setTimeout(() => setSilentToast(null), 3200);
+  }, []);
+
   const setDemoCity = useCallback((city: DemoCityId) => {
     setDemoCityState(city);
     try {
@@ -367,8 +433,8 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [demoCity, gpsLockedOnce, liveCoords]);
 
   const zones = useMemo(
-    () => getZonesForCoordinates(activeCoords.lat, activeCoords.lng, demoCity),
-    [activeCoords.lat, activeCoords.lng, demoCity]
+    () => [...customZones, ...getZonesForCoordinates(activeCoords.lat, activeCoords.lng, demoCity)],
+    [activeCoords.lat, activeCoords.lng, customZones, demoCity]
   );
 
   // Geolocation watcher
@@ -663,6 +729,22 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSilentToast('Silent SOS logged & WhatsApp dispatch opened.');
     window.setTimeout(() => setSilentToast(null), 4500);
   }, [appendSosEvent, contacts, rideTag, startStealthRecording]);
+
+  const triggerCovertDuressSOS = useCallback(() => {
+    void startStealthRecording('Duress Calculator PIN');
+    const rideSuffix = rideTag.trim() ? ` · Ride: ${rideTag.trim()}` : '';
+    const ev = appendSosEvent('Silent SOS', `Covert Duress PIN (9111=)${rideSuffix}`);
+    const medParts = [
+      medicalId.bloodType ? `Blood: ${medicalId.bloodType}` : '',
+      medicalId.allergies.trim() ? `Allergies: ${medicalId.allergies.trim()}` : '',
+    ].filter(Boolean);
+    const msg = `EMERGENCY (Duress SOS): I need immediate help.${
+      rideTag.trim() ? ` Ride Info: ${rideTag.trim()}.` : ''
+    }${medParts.length ? ` Medical ID (${medParts.join(' · ')}).` : ''} Location: ${ev.mapsUrl}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(msg).catch(() => {});
+    }
+  }, [appendSosEvent, medicalId.allergies, medicalId.bloodType, rideTag, startStealthRecording]);
 
   const cancelActiveAlert = useCallback(() => {
     stopSiren();
@@ -1053,6 +1135,7 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     dispatchModal,
     triggerLoudSOS,
     triggerSilentSOS,
+    triggerCovertDuressSOS,
     cancelActiveAlert,
     silentToast,
     voiceGuardEnabled,
@@ -1089,6 +1172,11 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     rideTag,
     setRideTag,
     shareLiveLocation,
+    customZones,
+    addCustomZone,
+    removeCustomZone,
+    medicalId,
+    setMedicalId,
     aiDrawerOpen,
     setAiDrawerOpen,
     syncStatusMessage,

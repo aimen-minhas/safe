@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSafety } from '../context/SafetyContext';
 
 type Op = '+' | '-' | '×' | '÷' | null;
+const DURESS_PIN = '9111';
 
 export const StealthCalculator: React.FC = () => {
-  const { isCalculatorLocked, stealthPin, unlockCalculator } = useSafety();
+  const { isCalculatorLocked, stealthPin, unlockCalculator, triggerCovertDuressSOS } = useSafety();
   const [display, setDisplay] = useState('0');
   const [storedValue, setStoredValue] = useState<number | null>(null);
   const [pendingOp, setPendingOp] = useState<Op>(null);
@@ -82,7 +83,14 @@ export const StealthCalculator: React.FC = () => {
   };
 
   const handleEquals = () => {
-    // Check 4-digit Stealth Secret PIN first
+    // Silent Duress PIN: keeps innocent calculator lock visible while logging SOS & covert audio
+    if (display === DURESS_PIN && pendingOp === null) {
+      clearAll();
+      triggerCovertDuressSOS();
+      return;
+    }
+
+    // Check 4-digit Stealth Secret PIN
     if (display === stealthPin && pendingOp === null) {
       clearAll();
       unlockCalculator();
@@ -98,6 +106,35 @@ export const StealthCalculator: React.FC = () => {
       setResetOnNext(true);
     }
   };
+
+  useEffect(() => {
+    if (!isCalculatorLocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= '0' && e.key <= '9') {
+        inputDigit(e.key);
+      } else if (e.key === '.') {
+        inputDot();
+      } else if (e.key === '+') {
+        chooseOp('+');
+      } else if (e.key === '-') {
+        chooseOp('-');
+      } else if (e.key === '*') {
+        chooseOp('×');
+      } else if (e.key === '/') {
+        e.preventDefault();
+        chooseOp('÷');
+      } else if (e.key === '=' || e.key === 'Enter') {
+        e.preventDefault();
+        handleEquals();
+      } else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') {
+        clearAll();
+      } else if (e.key === 'Backspace') {
+        setDisplay((prev) => (prev.length > 1 ? prev.slice(0, -1) : '0'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const buttons: Array<{
     label: string;

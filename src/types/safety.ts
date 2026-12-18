@@ -21,6 +21,7 @@ export type SOSTriggerType =
   | 'Silent SOS'
   | "Voice SOS ('Help Help')"
   | 'Shake-to-SOS'
+  | "Dead-Man's Switch"
   | 'Low Battery Auto-Alert (<10%)'
   | 'Check-In Auto-Alert';
 
@@ -56,6 +57,14 @@ export interface SafetyZone {
   safetyScore: number;
   lighting: string;
   description: string;
+  isCustom?: boolean;
+}
+
+export interface MedicalIdProfile {
+  fullName: string;
+  bloodType: string;
+  allergies: string;
+  emergencyNote: string;
 }
 
 export interface HomeGeoFence {

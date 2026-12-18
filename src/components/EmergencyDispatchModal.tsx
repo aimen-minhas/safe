@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
   Car,
+  Copy,
   ExternalLink,
   Flashlight,
+  HeartPulse,
   MessageCircle,
   PhoneCall,
   Send,
@@ -12,9 +14,10 @@ import {
 import { buildSmsUrl, buildWhatsAppUrl, useSafety } from '../context/SafetyContext';
 
 export const EmergencyDispatchModal: React.FC = () => {
-  const { dispatchModal, cancelActiveAlert, contacts, rideTag } = useSafety();
+  const { dispatchModal, cancelActiveAlert, contacts, rideTag, medicalId } = useSafety();
   const [beaconActive, setBeaconActive] = useState(false);
   const [beaconPhase, setBeaconPhase] = useState(false);
+  const [copiedAlert, setCopiedAlert] = useState(false);
   const torchStreamRef = useRef<MediaStream | null>(null);
 
   const stopTorch = () => {
@@ -67,9 +70,14 @@ export const EmergencyDispatchModal: React.FC = () => {
 
   const ev = dispatchModal.event;
   const trimmedRide = rideTag.trim();
+  const medParts = [
+    medicalId.bloodType ? `Blood: ${medicalId.bloodType}` : '',
+    medicalId.allergies.trim() ? `Allergies: ${medicalId.allergies.trim()}` : '',
+  ].filter(Boolean);
+  const medSummary = medParts.join(' · ');
   const emergencyMessage = `SOS EMERGENCY (${ev.triggerType}): I need immediate help!${
     trimmedRide ? ` Ride Info: ${trimmedRide}.` : ''
-  } My live GPS location: ${ev.mapsUrl}`;
+  }${medSummary ? ` Medical ID (${medSummary}).` : ''} My live GPS location: ${ev.mapsUrl}`;
 
   return (
     <div
@@ -116,20 +124,44 @@ export const EmergencyDispatchModal: React.FC = () => {
             <span className="font-mono-tabular">
               GPS: {ev.lat.toFixed(5)}, {ev.lng.toFixed(5)}
             </span>
-            <a
-              href={ev.mapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#00F5D4] hover:underline"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Open Google Maps
-            </a>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(emergencyMessage);
+                    setCopiedAlert(true);
+                    window.setTimeout(() => setCopiedAlert(false), 2200);
+                  } catch {
+                    // Ignore clipboard restriction
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-[#F6E299] hover:underline"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {copiedAlert ? 'Copied Alert!' : 'Copy Full Alert'}
+              </button>
+              <a
+                href={ev.mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#00F5D4] hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open Google Maps
+              </a>
+            </div>
           </div>
           {trimmedRide && (
             <div className="flex items-center gap-1.5 border-t border-white/10 pt-2 text-[11px] text-[#F6E299]">
               <Car className="h-3.5 w-3.5 shrink-0" />
               <span>Attached Ride Info: {trimmedRide}</span>
+            </div>
+          )}
+          {medSummary && (
+            <div className="flex items-center gap-1.5 border-t border-white/10 pt-2 text-[11px] text-[#00F5D4]">
+              <HeartPulse className="h-3.5 w-3.5 shrink-0" />
+              <span>Medical ID: {medSummary}</span>
             </div>
           )}
         </div>

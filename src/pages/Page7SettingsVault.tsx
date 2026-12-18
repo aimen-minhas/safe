@@ -3,6 +3,7 @@ import {
   BatteryWarning,
   Calculator,
   Cloud,
+  Download,
   Home,
   Lock,
   Plus,
@@ -31,6 +32,10 @@ export const Page7SettingsVault: React.FC = () => {
     syncStatusMessage,
     triggerCloudSync,
     setAiDrawerOpen,
+    medicalId,
+    customZones,
+    sosHistory,
+    rideTag,
   } = useSafety();
 
   const [name, setName] = useState('');
@@ -39,6 +44,28 @@ export const Page7SettingsVault: React.FC = () => {
   const [homeLabel, setHomeLabel] = useState(homeGeoFence?.label || 'Home Safe Zone');
   const [homeRadius, setHomeRadius] = useState(homeGeoFence?.radiusMeters || 150);
   const [pinDraft, setPinDraft] = useState(stealthPin);
+
+  const handleExportVaultBackup = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      app: 'SafeRoute 3D',
+      contacts,
+      medicalId,
+      homeGeoFence,
+      customZones,
+      rideTag,
+      sosHistory,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `saferoute-vault-backup-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const handleAddContact = (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,7 +261,8 @@ export const Page7SettingsVault: React.FC = () => {
 
             <p className="mt-1.5 text-xs text-slate-300">
               Disguises SafeRoute 3D as a working dark-mode calculator. Enter your 4-digit Secret PIN and press{' '}
-              <span className="font-mono-tabular font-semibold text-[#D4AF37]">=</span> to unlock.
+              <span className="font-mono-tabular font-semibold text-[#D4AF37]">=</span> to unlock, or enter{' '}
+              <span className="font-mono-tabular font-semibold text-[#FF8CA8]">9111=</span> as a silent Duress PIN to start covert audio capture and log Silent SOS without unlocking.
             </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -304,14 +332,24 @@ export const Page7SettingsVault: React.FC = () => {
                     : 'Running cleanly on localStorage. Configure VITE_SUPABASE_URL to enable cloud sync.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void triggerCloudSync()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-slate-200 hover:border-[#00F5D4]/40 hover:text-[#00F5D4]"
-              >
-                <Cloud className="h-4 w-4" />
-                Sync Backup
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportVaultBackup}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-2 text-xs font-medium text-[#F6E299] hover:bg-[#D4AF37]/20"
+                >
+                  <Download className="h-4 w-4" />
+                  Export Vault JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void triggerCloudSync()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-slate-200 hover:border-[#00F5D4]/40 hover:text-[#00F5D4]"
+                >
+                  <Cloud className="h-4 w-4" />
+                  Sync Backup
+                </button>
+              </div>
             </div>
             {syncStatusMessage && (
               <p className="text-xs text-[#00F5D4]">{syncStatusMessage}</p>

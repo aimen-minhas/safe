@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
   Camera,
+  Copy,
+  HeartPulse,
   ImagePlus,
   Loader2,
   MapPin,
@@ -56,13 +58,34 @@ const EMERGENCY_SERVICES = [
   },
 ];
 
+const CRITICAL_PRESETS = [
+  {
+    label: 'Being Followed',
+    prompt: 'I think someone is following me on foot at night. Which emergency helpline should I call and what exact steps should I take?',
+  },
+  {
+    label: 'Unsafe Cab Ride',
+    prompt: 'My taxi/cab driver changed route and is ignoring my request to stop. Which hotline should I call and what should I say loudly?',
+  },
+  {
+    label: 'Medical Collapse',
+    prompt: 'Someone just fainted / collapsed nearby and is breathing slowly. Which emergency number should I dial and what first aid should I do?',
+  },
+  {
+    label: 'Road Accident',
+    prompt: 'There has been a road accident with injuries near my location. Which numbers do I call first and what exact details should I give?',
+  },
+];
+
 export const Page6EmergencyDir: React.FC = () => {
-  const { activeCoords, contacts } = useSafety();
+  const { activeCoords, contacts, medicalId, setMedicalId, rideTag } = useSafety();
   const [emergencyDesc, setEmergencyDesc] = useState('');
   const [triageReply, setTriageReply] = useState<string | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [medDraft, setMedDraft] = useState(medicalId);
+  const [copiedMed, setCopiedMed] = useState(false);
 
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
@@ -77,11 +100,18 @@ export const Page6EmergencyDir: React.FC = () => {
     setErrorMsg(null);
     if (photo) setPhotoPreview(photo.previewDataUrl);
 
+    const medContext =
+      medDraft.bloodType || medDraft.allergies || medDraft.emergencyNote
+        ? `\nSaved Medical ID: Blood=${medDraft.bloodType || 'Unknown'}, Allergies=${
+            medDraft.allergies || 'None listed'
+          }, Notes=${medDraft.emergencyNote || 'None'}`
+        : '';
+
     try {
       const res = await invokeGeminiChat({
         prompt: `[User GPS: ${activeCoords.lat.toFixed(5)}, ${activeCoords.lng.toFixed(
           5
-        )} | Maps: ${mapsUrl}]\nEmergency situation: ${text}\nPlease identify the EXACT emergency number to call and tell me word-for-word what to say to the operator.`,
+        )} | Maps: ${mapsUrl}]${medContext}\nEmergency situation: ${text}\nPlease identify the EXACT emergency number to call and tell me word-for-word what to say to the operator.`,
         history: [],
         pageContext: 'page-6-directory',
         imageBase64: photo?.base64,
@@ -92,6 +122,27 @@ export const Page6EmergencyDir: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : 'Emergency triage failed.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCopyResponderBrief = async () => {
+    const primary = contacts[0];
+    const lines = [
+      'SAFEROUTE 3D — FIRST-RESPONDER EMERGENCY ID',
+      `Name: ${medDraft.fullName || 'Not specified'}`,
+      `Blood Group: ${medDraft.bloodType || 'Unknown'}`,
+      `Allergies / Conditions: ${medDraft.allergies || 'None reported'}`,
+      `Medical Notes: ${medDraft.emergencyNote || 'None'}`,
+      rideTag.trim() ? `Active Ride Info: ${rideTag.trim()}` : '',
+      primary ? `Emergency Contact: ${primary.name} (${primary.phone})` : '',
+      `Live GPS: ${mapsUrl}`,
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedMed(true);
+      window.setTimeout(() => setCopiedMed(false), 2500);
+    } catch {
+      // Ignore clipboard restriction
     }
   };
 
@@ -185,13 +236,29 @@ export const Page6EmergencyDir: React.FC = () => {
             <Sparkles className="h-5 w-5 text-[#D4AF37]" />
           </div>
 
+          <div className="mt-4 flex flex-wrap gap-2">
+            {CRITICAL_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setEmergencyDesc(preset.prompt);
+                  void runEmergencyTriage(preset.prompt);
+                }}
+                className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-[#D4AF37]/45 hover:text-[#F6E299] whitespace-nowrap"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!emergencyDesc.trim()) return;
               void runEmergencyTriage(emergencyDesc.trim());
             }}
-            className="mt-4 space-y-3"
+            className="mt-3 space-y-3"
           >
             <textarea
               rows={3}
@@ -274,6 +341,92 @@ export const Page6EmergencyDir: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* First-Responder Emergency Medical ID Card */}
+      <section className="luxury-glass-emerald rounded-2xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2.5">
+            <HeartPulse className="h-5 w-5 text-[#00F5D4]" />
+            <div>
+              <h2 className="font-display text-lg font-semibold text-white">
+                First-Responder Emergency Medical ID
+              </h2>
+              <p className="text-xs text-slate-300">
+                Stored locally and automatically attached to your SOS Emergency Dispatch alerts
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyResponderBrief()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#00F5D4]/40 bg-[#00F5D4]/15 px-3.5 py-2 text-xs font-semibold text-[#00F5D4] transition hover:bg-[#00F5D4]/25 whitespace-nowrap"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            {copiedMed ? 'Copied Responder Brief' : 'Copy Responder Brief'}
+          </button>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setMedicalId(medDraft);
+          }}
+          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <div>
+            <label className="text-xs font-medium text-slate-300">Full Name</label>
+            <input
+              type="text"
+              value={medDraft.fullName}
+              onChange={(e) => setMedDraft({ ...medDraft, fullName: e.target.value })}
+              placeholder="e.g., Ayesha Khan"
+              className="mt-1 h-10 w-full rounded-xl border border-white/15 bg-black/40 px-3 text-sm text-white placeholder-slate-500 focus:border-[#00F5D4] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-slate-300">Blood Group</label>
+            <select
+              value={medDraft.bloodType}
+              onChange={(e) => setMedDraft({ ...medDraft, bloodType: e.target.value })}
+              className="mt-1 h-10 w-full rounded-xl border border-white/15 bg-[#0D111A] px-3 text-sm text-white focus:border-[#00F5D4] focus:outline-none"
+            >
+              <option value="">Select Blood Type</option>
+              {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((bt) => (
+                <option key={bt} value={bt}>
+                  {bt}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-slate-300">Allergies / Conditions</label>
+            <input
+              type="text"
+              value={medDraft.allergies}
+              onChange={(e) => setMedDraft({ ...medDraft, allergies: e.target.value })}
+              placeholder="e.g., Penicillin, Asthma"
+              className="mt-1 h-10 w-full rounded-xl border border-white/15 bg-black/40 px-3 text-sm text-white placeholder-slate-500 focus:border-[#00F5D4] focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-col justify-end">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={medDraft.emergencyNote}
+                onChange={(e) => setMedDraft({ ...medDraft, emergencyNote: e.target.value })}
+                placeholder="Doctor / ICE note"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 text-sm text-white placeholder-slate-500 focus:border-[#00F5D4] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-[#00F5D4] px-4 text-xs font-semibold text-[#07090E] transition hover:bg-[#3afae0] whitespace-nowrap"
+              >
+                Save ID
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
     </div>
   );
 };

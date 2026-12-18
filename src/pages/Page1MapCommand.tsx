@@ -6,6 +6,7 @@ import {
   Car,
   Download,
   ExternalLink,
+  FileText,
   MapPin,
   Mic,
   MicOff,
@@ -52,7 +53,61 @@ export const Page1MapCommand: React.FC = () => {
     rideTag,
     setRideTag,
     shareLiveLocation,
+    medicalId,
   } = useSafety();
+
+  const handleExportIncidentReport = () => {
+    const lines: string[] = [
+      '============================================================',
+      'SAFEROUTE 3D — OFFICIAL SOS INCIDENT & EVIDENCE AUDIT REPORT',
+      '============================================================',
+      `Generated: ${new Date().toLocaleString()}`,
+      `Current Coordinates: ${activeCoords.lat.toFixed(5)}, ${activeCoords.lng.toFixed(5)}`,
+      `Live Maps Link: ${buildMapsUrl(activeCoords.lat, activeCoords.lng)}`,
+      rideTag.trim() ? `Active Ride / Vehicle Tag: ${rideTag.trim()}` : 'Active Ride Tag: None',
+      '',
+      '--- EMERGENCY MEDICAL ID ---',
+      `Name: ${medicalId.fullName || 'Not set'}`,
+      `Blood Group: ${medicalId.bloodType || 'Not set'}`,
+      `Allergies / Conditions: ${medicalId.allergies || 'None reported'}`,
+      `Medical Notes: ${medicalId.emergencyNote || 'None'}`,
+      '',
+      '--- TRUSTED CONTACTS ---',
+      ...(contacts.length > 0
+        ? contacts.map((c, idx) => `${idx + 1}. ${c.name} (${c.relation}) — ${c.phone}`)
+        : ['No trusted contacts saved']),
+      '',
+      `--- SOS AUDIT HISTORY (${sosHistory.length} EVENTS) ---`,
+      ...(sosHistory.length > 0
+        ? sosHistory.map(
+            (ev, idx) =>
+              `${idx + 1}. [${new Date(ev.timestamp).toLocaleString()}] ${ev.triggerType}\n` +
+              `   GPS: ${ev.lat.toFixed(5)}, ${ev.lng.toFixed(5)} (${ev.mapsUrl})\n` +
+              `   Recipients: ${ev.recipients}${ev.note ? `\n   Note: ${ev.note}` : ''}`
+          )
+        : ['No SOS triggers recorded']),
+      '',
+      `--- STEALTH AUDIO EVIDENCE VAULT (${evidenceList.length} CLIPS) ---`,
+      ...(evidenceList.length > 0
+        ? evidenceList.map(
+            (rec, idx) =>
+              `${idx + 1}. [${new Date(rec.createdAt).toLocaleString()}] ${rec.triggerSource} — ${
+                rec.durationSec
+              }s @ ${buildMapsUrl(rec.lat, rec.lng)}`
+          )
+        : ['No audio clips recorded']),
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `saferoute-incident-report-${Date.now()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const handleShareEvidence = async (ev: (typeof evidenceList)[number]) => {
     const mapsUrl = buildMapsUrl(ev.lat, ev.lng);
@@ -378,16 +433,28 @@ export const Page1MapCommand: React.FC = () => {
                 Every SOS trigger, low-battery alert, and check-in alert stored locally
               </p>
             </div>
-            {sosHistory.length > 0 && (
-              <button
-                type="button"
-                onClick={clearSosHistory}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-[#FF2A5F]/50 hover:text-[#FF8CA8] whitespace-nowrap"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear Log
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {(sosHistory.length > 0 || evidenceList.length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleExportIncidentReport}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-3 py-1.5 text-xs font-medium text-[#00F5D4] transition hover:bg-[#00F5D4]/20 whitespace-nowrap"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Export Report
+                </button>
+              )}
+              {sosHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearSosHistory}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-[#FF2A5F]/50 hover:text-[#FF8CA8] whitespace-nowrap"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear Log
+                </button>
+              )}
+            </div>
           </div>
 
           {sosHistory.length === 0 ? (
