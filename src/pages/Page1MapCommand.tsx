@@ -3,6 +3,7 @@ import {
   AlertOctagon,
   BatteryWarning,
   BellOff,
+  Car,
   Download,
   ExternalLink,
   MapPin,
@@ -48,6 +49,9 @@ export const Page1MapCommand: React.FC = () => {
     triggerLowBatteryAlert,
     setAiDrawerOpen,
     contacts,
+    rideTag,
+    setRideTag,
+    shareLiveLocation,
   } = useSafety();
 
   const handleShareEvidence = async (ev: (typeof evidenceList)[number]) => {
@@ -141,6 +145,15 @@ export const Page1MapCommand: React.FC = () => {
             Demo: Karachi
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => void shareLiveLocation()}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#00F5D4]/40 bg-[#00F5D4]/15 px-3.5 py-2 text-xs font-semibold text-[#00F5D4] transition hover:bg-[#00F5D4]/25 whitespace-nowrap"
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          Share Live GPS
+        </button>
       </div>
 
       {/* Main Split: Real Leaflet Map + Hardware Guard Command Panel */}
@@ -187,6 +200,47 @@ export const Page1MapCommand: React.FC = () => {
               <Sparkles className="h-4 w-4" />
               Ask Smart Safety Route Advisor
             </button>
+          </div>
+
+          {/* Active Ride / Cab Safety Tag */}
+          <div className="luxury-glass-gold rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Car className="h-4 w-4 text-[#D4AF37]" />
+                <h3 className="font-display text-sm font-semibold text-white">
+                  Ride / Cab Safety Tag
+                </h3>
+              </div>
+              {rideTag.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setRideTag('')}
+                  className="text-[11px] font-medium text-slate-400 hover:text-white"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-300">
+              Attached automatically to Loud SOS, Silent SOS, and live GPS shares.
+            </p>
+            <div className="mt-2.5 flex gap-2">
+              <input
+                type="text"
+                value={rideTag}
+                onChange={(e) => setRideTag(e.target.value)}
+                placeholder="e.g., White Corolla · LEA-4821"
+                className="h-9 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-white placeholder:text-slate-500 focus:border-[#D4AF37] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void shareLiveLocation()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 text-xs font-semibold text-[#07090E] transition hover:bg-[#e5c454] whitespace-nowrap"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Share Ride
+              </button>
+            </div>
           </div>
 
           {/* Hands-Free Voice SOS Guard */}

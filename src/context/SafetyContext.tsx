@@ -32,6 +32,7 @@ const STORAGE_KEYS = {
   STEALTH_ENABLED: 'saferoute_stealth_enabled',
   STEALTH_PIN: 'saferoute_stealth_pin',
   DEMO_CITY: 'saferoute_demo_city',
+  RIDE_TAG: 'saferoute_ride_tag',
 } as const;
 
 const DEFAULT_CONTACTS: TrustedContact[] = [
@@ -151,6 +152,13 @@ interface SafetyContextValue {
   startCheckIn: (minutes: number, destination: string) => void;
   extendCheckIn: (extraMinutes: number) => void;
   completeCheckInSafe: () => void;
+  prefilledCheckIn: { destination: string; minutes: number } | null;
+  launchCheckInToDestination: (destination: string, minutes?: number) => void;
+  clearPrefilledCheckIn: () => void;
+  // Ride / Trip Tag & Quick Location Share
+  rideTag: string;
+  setRideTag: (tag: string) => void;
+  shareLiveLocation: (customLabel?: string) => Promise<void>;
   // AI Drawer
   aiDrawerOpen: boolean;
   setAiDrawerOpen: (open: boolean) => void;
@@ -248,6 +256,13 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     destination: 'Home',
     startedAt: null,
   });
+  const [prefilledCheckIn, setPrefilledCheckIn] = useState<{
+    destination: string;
+    minutes: number;
+  } | null>(null);
+  const [rideTag, setRideTagState] = useState<string>(() =>
+    safeLoad<string>(STORAGE_KEYS.RIDE_TAG, '')
+  );
 
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
@@ -317,6 +332,15 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Ignore
     }
   }, [stealthPin]);
+
+  const setRideTag = useCallback((tag: string) => {
+    setRideTagState(tag);
+    try {
+      localStorage.setItem(STORAGE_KEYS.RIDE_TAG, JSON.stringify(tag));
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const setDemoCity = useCallback((city: DemoCityId) => {
     setDemoCityState(city);
@@ -615,16 +639,21 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (triggerType: SOSTriggerType = 'Loud SOS', note?: string) => {
       startSiren();
       void startStealthRecording(triggerType);
-      const ev = appendSosEvent(triggerType, note);
+      const rideSuffix = rideTag.trim() ? `Ride: ${rideTag.trim()}` : '';
+      const combinedNote = [note, rideSuffix].filter(Boolean).join(' · ') || undefined;
+      const ev = appendSosEvent(triggerType, combinedNote);
       setDispatchModal({ open: true, event: ev, sirenActive: true });
     },
-    [appendSosEvent, startStealthRecording]
+    [appendSosEvent, rideTag, startStealthRecording]
   );
 
   const triggerSilentSOS = useCallback(() => {
     void startStealthRecording('Silent SOS');
-    const ev = appendSosEvent('Silent SOS', 'Discreet emergency dispatch');
-    const msg = `EMERGENCY (Silent SOS): I need immediate help. My live location: ${ev.mapsUrl}`;
+    const rideSuffix = rideTag.trim() ? ` · Ride: ${rideTag.trim()}` : '';
+    const ev = appendSosEvent('Silent SOS', `Discreet emergency dispatch${rideSuffix}`);
+    const msg = `EMERGENCY (Silent SOS): I need immediate help.${
+      rideTag.trim() ? ` Ride Info: ${rideTag.trim()}.` : ''
+    } My live location: ${ev.mapsUrl}`;
     const primaryPhone = contacts[0]?.phone || '';
     if (primaryPhone) {
       openExternalLinkSafely(buildWhatsAppUrl(primaryPhone, msg));
@@ -633,7 +662,7 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     setSilentToast('Silent SOS logged & WhatsApp dispatch opened.');
     window.setTimeout(() => setSilentToast(null), 4500);
-  }, [appendSosEvent, contacts, startStealthRecording]);
+  }, [appendSosEvent, contacts, rideTag, startStealthRecording]);
 
   const cancelActiveAlert = useCallback(() => {
     stopSiren();
@@ -938,6 +967,53 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsCalculatorLocked(false);
   }, []);
 
+  const launchCheckInToDestination = useCallback((destination: string, minutes = 20) => {
+    const cleanDest = destination.trim() || 'Destination';
+    const clampedMinutes = Math.max(5, Math.min(180, Math.round(minutes)));
+    setPrefilledCheckIn({ destination: cleanDest, minutes: clampedMinutes });
+    setCurrentPage(4);
+  }, []);
+
+  const clearPrefilledCheckIn = useCallback(() => {
+    setPrefilledCheckIn(null);
+  }, []);
+
+  const shareLiveLocation = useCallback(
+    async (customLabel?: string) => {
+      const mapsUrl = buildMapsUrl(activeCoords.lat, activeCoords.lng);
+      const rideLine = rideTag.trim() ? ` Ride Info: ${rideTag.trim()}.` : '';
+      const destLine = customLabel ? ` Heading to: ${customLabel}.` : '';
+      const text = `SafeRoute 3D Live Location:${destLine}${rideLine} Track me here: ${mapsUrl}`;
+
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'SafeRoute 3D Live GPS',
+            text,
+            url: mapsUrl,
+          });
+          return;
+        } catch {
+          // Fallback to clipboard + toast
+        }
+      }
+
+      try {
+        await navigator.clipboard.writeText(text);
+        setSilentToast('Live GPS link copied to clipboard.');
+        window.setTimeout(() => setSilentToast(null), 3500);
+      } catch {
+        const primaryPhone = contacts[0]?.phone || '';
+        openExternalLinkSafely(
+          primaryPhone
+            ? buildWhatsAppUrl(primaryPhone, text)
+            : `https://wa.me/?text=${encodeURIComponent(text)}`
+        );
+      }
+    },
+    [activeCoords.lat, activeCoords.lng, contacts, rideTag]
+  );
+
   const triggerCloudSync = useCallback(async () => {
     const res = await syncSafetyBackupToSupabase({
       contacts,
@@ -1007,6 +1083,12 @@ export const SafetyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     startCheckIn,
     extendCheckIn,
     completeCheckInSafe,
+    prefilledCheckIn,
+    launchCheckInToDestination,
+    clearPrefilledCheckIn,
+    rideTag,
+    setRideTag,
+    shareLiveLocation,
     aiDrawerOpen,
     setAiDrawerOpen,
     syncStatusMessage,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -35,6 +35,8 @@ export const Page4CheckInTimer: React.FC = () => {
     homeGeoFence,
     contacts,
     setCurrentPage,
+    prefilledCheckIn,
+    clearPrefilledCheckIn,
   } = useSafety();
 
   const [minutesInput, setMinutesInput] = useState(20);
@@ -42,6 +44,15 @@ export const Page4CheckInTimer: React.FC = () => {
   const [buddyDraft, setBuddyDraft] = useState('');
   const [buddyLoading, setBuddyLoading] = useState(false);
   const [buddyError, setBuddyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!prefilledCheckIn) return;
+    if (!checkIn.active) {
+      setDestInput(prefilledCheckIn.destination);
+      setMinutesInput(prefilledCheckIn.minutes);
+    }
+    clearPrefilledCheckIn();
+  }, [prefilledCheckIn, checkIn.active, clearPrefilledCheckIn]);
 
   const mapsUrl = buildMapsUrl(activeCoords.lat, activeCoords.lng);
   const primaryContact = contacts[0];

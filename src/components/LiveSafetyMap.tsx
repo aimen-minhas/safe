@@ -4,11 +4,13 @@ import 'leaflet/dist/leaflet.css';
 import {
   AlertTriangle,
   Building2,
+  Clock,
   Crosshair,
   GraduationCap,
   HeartPulse,
   Loader2,
   MapPin,
+  Navigation,
   Search,
   ShieldCheck,
   X,
@@ -26,6 +28,18 @@ interface SearchPlaceResult {
   boundingBox?: [number, number, number, number];
 }
 
+interface ActiveRouteInfo {
+  placeId: string;
+  placeName: string;
+  coords: Array<[number, number]>;
+  distanceMeters: number;
+  walkMinutes: number;
+  driveMinutes: number;
+  cautionCount: number;
+  cautionNames: string[];
+  isDirectFallback: boolean;
+}
+
 function formatCategoryLabel(rawClass?: string, rawType?: string): string {
   const value = (rawType || rawClass || 'place').replace(/_/g, ' ');
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -37,11 +51,13 @@ function formatDistanceLabel(meters: number): string {
 }
 
 export const LiveSafetyMap: React.FC = () => {
-  const { activeCoords, zones, gpsStatus, demoCity, homeGeoFence } = useSafety();
+  const { activeCoords, zones, gpsStatus, demoCity, homeGeoFence, launchCheckInToDestination } =
+    useSafety();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const searchLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerGroupRef = useRef<L.LayerGroup | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchPlaceResult[]>([]);
@@ -49,6 +65,8 @@ export const LiveSafetyMap: React.FC = () => {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeRoute, setActiveRoute] = useState<ActiveRouteInfo | null>(null);
+  const [routingLoading, setRoutingLoading] = useState(false);
   const skipNextAutocompleteRef = useRef(false);
 
   useEffect(() => {
@@ -69,15 +87,18 @@ export const LiveSafetyMap: React.FC = () => {
 
     const group = L.layerGroup().addTo(map);
     const searchGroup = L.layerGroup().addTo(map);
+    const routeGroup = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
     layerGroupRef.current = group;
     searchLayerGroupRef.current = searchGroup;
+    routeLayerGroupRef.current = routeGroup;
 
     return () => {
       map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
       searchLayerGroupRef.current = null;
+      routeLayerGroupRef.current = null;
     };
   }, []);
 
@@ -235,9 +256,119 @@ export const LiveSafetyMap: React.FC = () => {
     });
   }, [searchResults, selectedPlace, activeCoords.lat, activeCoords.lng]);
 
+  // Render active route polyline on map
+  useEffect(() => {
+    const routeGroup = routeLayerGroupRef.current;
+    if (!routeGroup) return;
+
+    routeGroup.clearLayers();
+    if (!activeRoute || activeRoute.coords.length < 2) return;
+
+    const lineColor = activeRoute.cautionCount > 0 ? '#D4AF37' : '#00F5D4';
+    L.polyline(activeRoute.coords, {
+      color: lineColor,
+      weight: 4.5,
+      opacity: 0.9,
+      dashArray: activeRoute.isDirectFallback ? '8 6' : undefined,
+    }).addTo(routeGroup);
+  }, [activeRoute]);
+
+  const computeRouteToPlace = async (place: SearchPlaceResult) => {
+    setRoutingLoading(true);
+    const cautionZones = zones.filter((z) => z.category === 'caution');
+
+    const scanCautions = (pts: Array<[number, number]>) => {
+      const hitNames = new Set<string>();
+      const step = Math.max(1, Math.floor(pts.length / 40));
+      for (let i = 0; i < pts.length; i += step) {
+        const [plat, plng] = pts[i];
+        for (const cz of cautionZones) {
+          if (getDistanceMeters(plat, plng, cz.lat, cz.lng) <= cz.radiusMeters + 120) {
+            hitNames.add(cz.name);
+          }
+        }
+      }
+      return Array.from(hitNames);
+    };
+
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${activeCoords.lng},${activeCoords.lat};${place.lng},${place.lat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          routes?: Array<{
+            distance: number;
+            duration: number;
+            geometry?: { coordinates: Array<[number, number]> };
+          }>;
+        };
+        const route = data.routes?.[0];
+        if (route?.geometry?.coordinates?.length) {
+          const latLngs: Array<[number, number]> = route.geometry.coordinates.map(
+            ([lng, lat]) => [lat, lng]
+          );
+          const distMeters = Math.round(route.distance);
+          const driveMinutes = Math.max(1, Math.round(route.duration / 60));
+          const walkMinutes = Math.max(1, Math.round(distMeters / 78));
+          const cautionNames = scanCautions(latLngs);
+
+          setActiveRoute({
+            placeId: place.id,
+            placeName: place.name,
+            coords: latLngs,
+            distanceMeters: distMeters,
+            walkMinutes,
+            driveMinutes,
+            cautionCount: cautionNames.length,
+            cautionNames,
+            isDirectFallback: false,
+          });
+          mapInstanceRef.current?.fitBounds(L.latLngBounds(latLngs), {
+            padding: [40, 40],
+            maxZoom: 16,
+            animate: true,
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fallback to direct geodesic path below
+    } finally {
+      setRoutingLoading(false);
+    }
+
+    const directCoords: Array<[number, number]> = [
+      [activeCoords.lat, activeCoords.lng],
+      [place.lat, place.lng],
+    ];
+    const distMeters = Math.round(
+      getDistanceMeters(activeCoords.lat, activeCoords.lng, place.lat, place.lng)
+    );
+    const cautionNames = scanCautions(directCoords);
+    setActiveRoute({
+      placeId: place.id,
+      placeName: place.name,
+      coords: directCoords,
+      distanceMeters: distMeters,
+      walkMinutes: Math.max(1, Math.round(distMeters / 78)),
+      driveMinutes: Math.max(1, Math.round(distMeters / 550)),
+      cautionCount: cautionNames.length,
+      cautionNames,
+      isDirectFallback: true,
+    });
+    mapInstanceRef.current?.fitBounds(L.latLngBounds(directCoords), {
+      padding: [40, 40],
+      maxZoom: 16,
+      animate: true,
+    });
+  };
+
   const focusPlaceOnMap = (place: SearchPlaceResult) => {
     setSelectedPlace(place);
     setDropdownOpen(false);
+    if (activeRoute && activeRoute.placeId !== place.id) {
+      setActiveRoute(null);
+    }
     const map = mapInstanceRef.current;
     if (!map) return;
 
@@ -439,6 +570,7 @@ export const LiveSafetyMap: React.FC = () => {
     setSearchQuery('');
     setSearchResults([]);
     setSelectedPlace(null);
+    setActiveRoute(null);
     setSearchError(null);
     setDropdownOpen(false);
   };
@@ -617,6 +749,91 @@ export const LiveSafetyMap: React.FC = () => {
       </div>
 
       <div ref={mapContainerRef} className="h-[390px] w-full sm:h-[440px]" />
+
+      {/* Selected Destination Route & Check-In Action Bar */}
+      {selectedPlace && (
+        <div className="border-t border-white/10 bg-[#090C14]/90 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <MapPin className="h-4 w-4 shrink-0 text-[#D4AF37]" />
+                <span className="truncate text-xs font-semibold text-white sm:text-sm">
+                  {selectedPlace.name}
+                </span>
+                <span className="font-mono-tabular text-[11px] text-[#00F5D4]">
+                  {formatDistanceLabel(
+                    getDistanceMeters(
+                      activeCoords.lat,
+                      activeCoords.lng,
+                      selectedPlace.lat,
+                      selectedPlace.lng
+                    )
+                  )}
+                </span>
+              </div>
+              {activeRoute && activeRoute.placeId === selectedPlace.id && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="font-mono-tabular text-slate-300">
+                    Route: {(activeRoute.distanceMeters / 1000).toFixed(2)} km ·{' '}
+                    {activeRoute.driveMinutes} min drive / {activeRoute.walkMinutes} min walk
+                  </span>
+                  {activeRoute.cautionCount > 0 ? (
+                    <span className="rounded border border-[#FF2A5F]/45 bg-[#FF2A5F]/15 px-2 py-0.5 text-[#FF8CA8]">
+                      Passes near {activeRoute.cautionNames.join(', ')}
+                    </span>
+                  ) : (
+                    <span className="rounded border border-[#00F5D4]/35 bg-[#00F5D4]/10 px-2 py-0.5 text-[#00F5D4]">
+                      Route clear of mapped caution zones
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void computeRouteToPlace(selectedPlace)}
+                disabled={routingLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#00F5D4]/40 bg-[#00F5D4]/15 px-3 py-1.5 text-xs font-semibold text-[#00F5D4] transition hover:bg-[#00F5D4]/25 disabled:opacity-50"
+              >
+                {routingLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Navigation className="h-3.5 w-3.5" />
+                )}
+                {activeRoute?.placeId === selectedPlace.id ? 'Refresh Route' : 'Show Safe Route'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const estMinutes =
+                    activeRoute?.placeId === selectedPlace.id
+                      ? activeRoute.driveMinutes + 5
+                      : Math.max(
+                          10,
+                          Math.round(
+                            getDistanceMeters(
+                              activeCoords.lat,
+                              activeCoords.lng,
+                              selectedPlace.lat,
+                              selectedPlace.lng
+                            ) /
+                              500 +
+                              5
+                          )
+                        );
+                  launchCheckInToDestination(selectedPlace.name, estMinutes);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/15 px-3 py-1.5 text-xs font-semibold text-[#F6E299] transition hover:bg-[#D4AF37]/25"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                Start Check-In Trip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
